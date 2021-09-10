@@ -321,3 +321,38 @@ named!(pub horizontal_position_parser<&str, HorizontalPosition>, alt!(
         alt!(tag!("h") | tag!("H")) => { |_| HorizontalPosition::H }
 ));
 ```
+
+Тесты будут выглядеть следующим образом:
+
+```rust
+#[cfg(test)]
+mod horizontal_position {
+    use super::{horizontal_position_parser, HorizontalPosition};
+    use nom::IResult;
+    use test_case::test_case;
+
+    #[test_case("a7" => IResult::Ok(("7", HorizontalPosition::A)); "simple lowercase test")]
+    #[test_case("A7" => IResult::Ok(("7", HorizontalPosition::A)); "simple uppercase test")]
+    #[test_case("c" => IResult::Ok(("", HorizontalPosition::C)); "simple single character test")]
+    #[test_case("9" => matches IResult::Err(_); "simple error-causing test")]
+    fn macro_parser(source: &str) -> IResult<&str, HorizontalPosition> {
+        horizontal_position_parser(source)
+    }
+
+    #[test_case("a7" => IResult::Ok(("7", HorizontalPosition::A)); "simple lowercase test")]
+    #[test_case("A7" => IResult::Ok(("7", HorizontalPosition::A)); "simple uppercase test")]
+    #[test_case("c" => IResult::Ok(("", HorizontalPosition::C)); "simple single character test")]
+    #[test_case("9" => matches IResult::Err(_); "simple error-causing test")]
+    fn function_parser(source: &str) -> IResult<&str, HorizontalPosition> {
+        HorizontalPosition::parse(source)
+    }
+
+    #[test_case("a7" => IResult::Ok(("7", HorizontalPosition::A)); "simple lowercase test")]
+    #[test_case("A7" => IResult::Ok(("7", HorizontalPosition::A)); "simple uppercase test")]
+    #[test_case("c" => IResult::Ok(("", HorizontalPosition::C)); "simple single character test")]
+    #[test_case("9" => matches IResult::Err(_); "simple error-causing test")]
+    fn dirty_parser(source: &str) -> IResult<&str, HorizontalPosition> {
+        HorizontalPosition::dirty_pants_parser(source)
+    }
+}
+```
