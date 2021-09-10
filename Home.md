@@ -225,6 +225,99 @@ fn verify_test() {
 
 API парсера, которое мы создали в главе c отступлением, фактически повторяется API парсера в NOM. В связи с этим, весь приведённый в примерах код будет работать для `nom` с поправкой на имена парсеров.
 
-Чтобы закрепить материал, мы попробуем реализовать простой парсинг шашечной нотации 
+Чтобы закрепить материал, мы попробуем реализовать простой парсинг шашечной нотации, которую я взял из [приказа](http://www.consultant.ru/document/cons_doc_LAW_324086/) министерства спорта.
 
-### Горизонтальные к
+### Горизонтальные координаты
+
+Сначала определим структуру, которую мы хотим получить на выходе:
+
+```rust
+#[derive(Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HorizontalPosition {
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    G,
+    H,
+}
+```
+
+Для неё сходу можно написать наивный парсер из `char`:
+
+```rust
+pub fn try_from_char(source: char) -> Option<Self> {
+    use HorizontalPosition::*;
+    let result = match source {
+        'a' | 'A' => A,
+        'b' | 'B' => B,
+        'c' | 'C' => C,
+        'd' | 'D' => D,
+        'e' | 'E' => E,
+        'f' | 'F' => F,
+        'g' | 'G' => G,
+        'h' | 'H' => H,
+        _ => return None,
+    };
+
+    Some(result)
+}
+```
+
+Это очень лаконичный и дешёвый в плане производительности вариант, но возникнут сложности при интеграции с другими `nom`-парсерами:
+
+```rust
+pub fn dirty_pants_parser(source: &str) -> IResult<&str, Self> {
+    use nom::{
+        error::{make_error, ErrorKind},
+        Err::Error as NomError,
+    };
+
+    let (rest, _spaces) = nom::character::complete::space0(source)?;
+    let (rest, raw) = nom::character::complete::anychar(rest)?;
+
+    match Self::try_from_char(raw) {
+        Some(result) => Ok((rest, result)),
+        // Здесь вылезает вся неаккуратность подхода с собственными парсерами,
+        // а именно интеграция их в комбинаторную структуру.
+        None => Err(NomError(make_error(source, ErrorKind::Verify))),
+    }
+}
+```
+
+Если использовать `nom`, то парсер может иметь следующий вид:
+
+```rust
+pub fn parse(source: &str) -> IResult<&str, Self> {
+    use HorizontalPosition::*;
+    use nom::{branch::alt, bytes::complete::tag, combinator::map};
+    alt((
+        map(alt((tag("a"), tag("A"))), |_| A),
+        map(alt((tag("b"), tag("B"))), |_| B),
+        map(alt((tag("c"), tag("C"))), |_| C),
+        map(alt((tag("d"), tag("D"))), |_| D),
+        map(alt((tag("e"), tag("E"))), |_| E),
+        map(alt((tag("f"), tag("F"))), |_| F),
+        map(alt((tag("g"), tag("G"))), |_| G),
+        map(alt((tag("h"), tag("H"))), |_| H),
+    ))(source)
+}
+```
+
+В старых версиях `nom` (до седьмой), можно было использовать макрос:
+
+```rust
+named!(pub horizontal_position_parser<&str, HorizontalPosition>, alt!(
+        alt!(tag!("a") | tag!("A")) => { |_: &str| HorizontalPosition::A } |
+        alt!(tag!("b") | tag!("B")) => { |_| HorizontalPosition::B } |
+        alt!(tag!("c") | tag!("C")) => { |_| HorizontalPosition::C } |
+        alt!(tag!("d") | tag!("D")) => { |_| HorizontalPosition::D } |
+        alt!(tag!("e") | tag!("E")) => { |_| HorizontalPosition::E } |
+        alt!(tag!("f") | tag!("F")) => { |_| HorizontalPosition::F } |
+        alt!(tag!("g") | tag!("G")) => { |_| HorizontalPosition::G } |
+        alt!(tag!("h") | tag!("H")) => { |_| HorizontalPosition::H }
+));
+```
