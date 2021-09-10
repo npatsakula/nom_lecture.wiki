@@ -356,3 +356,222 @@ mod horizontal_position {
     }
 }
 ```
+
+### Вертикальные координаты
+
+Имеем слудующую структуру:
+
+```rust
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerticalPosition {
+    One,
+    Two,
+    Three,
+    Four,
+    Five,
+    Six,
+    Seven,
+    Eight,
+}
+```
+
+Напишем парсер при помощи функций:
+
+```rust
+pub fn parse(source: &str) -> IResult<&str, Self> {
+    use nom::{branch::alt, bytes::complete::tag, combinator::map};
+    use VerticalPosition::*;
+
+    alt((
+        map(tag("1"), |_| One),
+        map(tag("2"), |_| Two),
+        map(tag("3"), |_| Three),
+        map(tag("4"), |_| Four),
+        map(tag("5"), |_| Five),
+        map(tag("6"), |_| Six),
+        map(tag("7"), |_| Seven),
+        map(tag("8"), |_| Eight),
+    ))(source)
+}
+```
+
+И при помощи макросов:
+
+```rust
+named!(pub vertical_position_parser<&str, VerticalPosition>, alt!(
+        tag!("1") => { |_: &str| VerticalPosition::One }   |
+        tag!("2") => { |_| VerticalPosition::Two }   |
+        tag!("3") => { |_| VerticalPosition::Three } |
+        tag!("4") => { |_| VerticalPosition::Four }  |
+        tag!("5") => { |_| VerticalPosition::Five }  |
+        tag!("6") => { |_| VerticalPosition::Six }   |
+        tag!("7") => { |_| VerticalPosition::Seven } |
+        tag!("8") => { |_| VerticalPosition::Eight }
+));
+```
+
+Тестируем:
+
+```rust
+#[cfg(test)]
+mod vertical_position {
+    use super::{vertical_position_parser, VerticalPosition};
+    use nom::IResult;
+    use test_case::test_case;
+
+    #[test_case("4;;" => IResult::Ok((";;", VerticalPosition::Four)); "simple one-digit test")]
+    #[test_case("43;" => IResult::Ok(("3;", VerticalPosition::Four)); "simple two-digit test")]
+    #[test_case("" => matches IResult::Err(_); "simple error-causing test")]
+    fn macro_parser(source: &str) -> IResult<&str, VerticalPosition> {
+        vertical_position_parser(source)
+    }
+
+    #[test_case("4;;" => IResult::Ok((";;", VerticalPosition::Four)); "simple one-digit test")]
+    #[test_case("43;" => IResult::Ok(("3;", VerticalPosition::Four)); "simple two-digit test")]
+    #[test_case("" => matches IResult::Err(_); "simple error-causing test")]
+    fn function_parser(source: &str) -> IResult<&str, VerticalPosition> {
+        VerticalPosition::parse(source)
+    }
+}
+```
+
+### Позиция
+
+Определим структуру как:
+
+```rust
+#[derive(Debug, PartialEq, Eq)]
+pub struct Position {
+    pub vertical: VerticalPosition,
+    pub horizontal: HorizontalPosition,
+}
+```
+
+Парсер как:
+
+```rust
+impl Position {
+    pub fn parse(source: &str) -> IResult<&str, Self> {
+        let (rest, _spaces) = nom::character::complete::space0(source)?;
+        let (rest, horizontal) = horizontal_position_parser(rest)?;
+        let (rest, vertical) = VerticalPosition::parse(rest)?;
+        Ok((
+            rest,
+            Position {
+                vertical,
+                horizontal,
+            },
+        ))
+    }
+}
+```
+
+Протестируем:
+
+```rust
+#[cfg(test)]
+mod entire_position {
+    use super::{HorizontalPosition::*, Position, VerticalPosition::*};
+    use nom::IResult;
+    use test_case::test_case;
+
+    #[test_case("a5 : f8" => IResult::Ok((" : f8", Position { vertical: Five, horizontal: A })); "simple position parse test")]
+    #[test_case("  a5" => IResult::Ok(("", Position { vertical: Five, horizontal: A })); "test with whitespace")]
+    #[test_case("5a" => matches IResult::Err(_); "simple error-causing test")]
+    fn basic(source: &str) -> IResult<&str, Position> {
+        Position::parse(source)
+    }
+}
+```
+
+### Ход
+
+Определим структуру следующим образом:
+
+```rust
+#[derive(Debug, Eq, PartialEq)]
+pub struct Move {
+    pub departure: Position,
+    pub destination: Position,
+}
+```
+
+Наивный парсер полной и короткой нотации следующим образом:
+
+```rust
+impl Move {
+    pub fn full_move_parse<'a>(source: &'a str, delimiter: &str) -> IResult<&'a str, Self> {
+        let (rest, departure) = Position::parse(source)?;
+        let (rest, _delimiter) = nom::bytes::complete::tag(delimiter)(rest)?;
+        let (rest, destination) = Position::parse(rest)?;
+        Ok((
+            rest,
+            Self {
+                departure,
+                destination,
+            },
+        ))
+    }
+
+    pub fn short_notation_parse(source: &str, departure: VerticalPosition) -> IResult<&str, Self> {
+        let (rest, _spaces) = nom::character::complete::space0(source)?;
+        let (rest, departure_horizontal) = HorizontalPosition::parse(rest)?;
+        let (rest, destination_horizontal) = HorizontalPosition::parse(rest)?;
+        let (rest, destination_vertical) = VerticalPosition::parse(rest)?;
+
+        Ok((
+            rest,
+            Self {
+                departure: Position {
+                    vertical: departure,
+                    horizontal: departure_horizontal,
+                },
+                destination: Position {
+                    vertical: destination_vertical,
+                    horizontal: destination_horizontal,
+                },
+            },
+        ))
+    }
+}
+```
+
+Тесты следующим образом:
+
+```rust
+#[cfg(test)]
+mod full_notation_move {
+    use super::{Move, Position};
+    use crate::{
+        HorizontalPosition::*,
+        VerticalPosition::{self, *},
+    };
+    use nom::IResult;
+    use test_case::test_case;
+
+    #[test_case(" e3-d4", "-" => IResult::Ok(("", Move {
+        departure: Position { horizontal: E, vertical: Three },
+        destination: Position { horizontal: D, vertical: Four },
+    })); "simple test with front space")]
+    #[test_case("e3 d4 ", " " => IResult::Ok((" ", Move {
+        departure: Position { horizontal: E, vertical: Three },
+        destination: Position { horizontal: D, vertical: Four },
+    })); "simple test with space delimiter")]
+    fn full_notation<'a>(source: &'a str, delimiter: &str) -> IResult<&'a str, Move> {
+        Move::full_move_parse(source, delimiter)
+    }
+
+    #[test_case("ed4", Three => IResult::Ok(("", Move {
+        departure: Position { horizontal: E, vertical: Three },
+        destination: Position { horizontal: D, vertical: Four },
+    })); "simple test")]
+    fn short_notation(source: &str, departure: VerticalPosition) -> IResult<&str, Move> {
+        Move::short_notation_parse(source, departure)
+    }
+}
+```
+
+## Задания для самостоятельной работы
+
+1. Написать свою реализацию `alt`-комбинатора.
+2. Написать менее наивную версию парсеров для `Move`.
